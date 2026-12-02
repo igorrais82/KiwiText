@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_brand">KIWITEXT</string>
+    <string name="widget_content_desc">Виджет KiwiText</string>
+    <string name="widget_fallback_hint">Откройте приложение, чтобы настроить виджет</string>
+    <string name="widget_notes_label">KiwiText · Заметки</string>
+    <string name="widget_texts_label">KiwiText · Тексты</string>
+    <string name="widget_reminders_label">KiwiText · Напоминания</string>
+    <string name="widget_notes_desc">Заметки KiwiText на домашнем экране</string>
+    <string name="widget_texts_desc">Тексты KiwiText на домашнем экране</string>
+    <string name="widget_reminders_desc">Напоминания KiwiText на домашнем экране</string>
+</resources>

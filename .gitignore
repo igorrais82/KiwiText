@@ -1,0 +1,36 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+
+# IDE
+.idea/
+.vscode/
+
+# Android
+android/.gradle/
+android/local.properties
+android/key.properties
+android/keystore/
+*.jks
+*.keystore
+
+# Generated desktop wrapper
+desktop/node_modules/
+desktop/web/
+desktop/dist/
+dist/
+
+# Deliverables and screenshots
+release/
+*.apk
+*.aab
+*.exe
+*.msi
+
+# OS
+Thumbs.db
+.DS_Store

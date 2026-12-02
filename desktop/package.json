@@ -1,0 +1,49 @@
+{
+  "name": "kiwitext-desktop",
+  "version": "1.0.0",
+  "description": "KiwiText для Windows — заметки, тексты и напоминания",
+  "author": "KiwiText",
+  "license": "UNLICENSED",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "prepare-web": "node prepare-web.js",
+    "dist": "node prepare-web.js && electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "ru.kiwitext.desktop",
+    "productName": "KiwiText",
+    "copyright": "KiwiText, 2026",
+    "asar": true,
+    "compression": "normal",
+    "directories": {
+      "output": "../dist/desktop"
+    },
+    "files": [
+      "main.js",
+      "web/**/*",
+      "icon.ico",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico",
+      "artifactName": "KiwiText-${version}-win-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "KiwiText-${version}-win-${arch}.${ext}",
+      "requestExecutionLevel": "user"
+    }
+  }
+}
