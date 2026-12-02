@@ -34,7 +34,7 @@ class NotificationService {
         // Если зона недоступна, останется UTC — уведомление всё равно покажется.
       }
       const settings = InitializationSettings(
-        android: AndroidInitializationSettings('@drawable/ic_stat_kiwi'),
+        android: AndroidInitializationSettings('ic_stat_kiwi'),
         web: WebInitializationSettings(),
       );
       await _plugin.initialize(settings: settings);
