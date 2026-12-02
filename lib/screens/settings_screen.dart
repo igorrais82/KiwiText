@@ -235,6 +235,25 @@ class SettingsScreen extends StatelessWidget {
               label: const Text('Проверить уведомление'),
             ),
           ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                await NotificationService.instance.requestExactPermissions();
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Разреши «Будильники и напоминания» и полноэкранные уведомления',
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.alarm_on_rounded, size: 19),
+              label: const Text('Разрешить точные будильники'),
+            ),
+          ),
           const SizedBox(height: 10),
           Text(
             'Напоминания ставятся в системный планировщик: они придут, даже если приложение закрыто. '

@@ -103,6 +103,21 @@ class NotificationService {
     }
   }
 
+  Future<void> requestExactPermissions() async {
+    await init();
+    if (!_ready || kIsWeb) return;
+    try {
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      await android?.requestExactAlarmsPermission();
+      await android?.requestFullScreenIntentPermission();
+    } catch (_) {
+      // На старых Android этих разрешений нет.
+    }
+  }
+
   Future<void> syncAll(List<Reminder> reminders) async {
     await init();
     if (!_ready) return;
