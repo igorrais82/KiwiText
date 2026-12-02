@@ -406,6 +406,14 @@ class _ReminderEditorPanelState extends State<ReminderEditorPanel> {
                         ],
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Напоминание придёт как настоящее системное уведомление — даже если приложение закрыто.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: p.muted,
+                        height: 1.35,
+                      ),
+                    ),
                     const SizedBox(height: 20),
                     Row(
                       children: [
@@ -486,6 +494,11 @@ class _ReminderEditorPanelState extends State<ReminderEditorPanel> {
                     KiwiColorPicker(
                       selected: _reminder.color,
                       onSelected: (c) => _set(_reminder.copyWith(color: c)),
+                    ),
+                    const SizedBox(height: 12),
+                    KiwiColorMeaningField(
+                      color: _reminder.color,
+                      compact: true,
                     ),
                     const SizedBox(height: 18),
                     Container(

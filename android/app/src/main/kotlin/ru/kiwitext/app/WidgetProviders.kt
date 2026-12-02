@@ -42,7 +42,7 @@ abstract class BaseKiwiWidgetProvider : HomeWidgetProvider() {
                 views.setTextViewText(
                     R.id.widget_subtitle,
                     widgetData.getString("${type}_widget_subtitle", null)
-                        ?: "Добавьте виджет в приложении",
+                        ?: "Добавь запись в KiwiText",
                 )
             }
             appWidgetManager.updateAppWidget(widgetId, views)

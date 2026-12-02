@@ -23,9 +23,7 @@ void main() {
   testWidgets('Kiwi logo renders', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
-        home: Scaffold(
-          body: Center(child: KiwiLogo(height: 80)),
-        ),
+        home: Scaffold(body: Center(child: KiwiLogo(height: 80))),
       ),
     );
     expect(find.byType(CustomPaint), findsWidgets);

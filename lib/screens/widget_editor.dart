@@ -77,6 +77,8 @@ class _WidgetEditorState extends State<_WidgetEditor> {
   late String _imageId;
   String? _imageData;
   late bool _showCount;
+  String? _itemId;
+  bool _pickedDefault = false;
   WidgetConfig? get _existing => widget.existing;
   bool _busy = false;
 
@@ -91,6 +93,16 @@ class _WidgetEditorState extends State<_WidgetEditor> {
     _imageId = _existing?.imageId ?? 'kiwi';
     _imageData = _existing?.imageData;
     _showCount = _existing?.showCount ?? true;
+    _itemId = _existing?.itemId;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_pickedDefault) return;
+    _pickedDefault = true;
+    final items = _items(AppScope.of(context));
+    if (_itemId == null && items.isNotEmpty) _itemId = items.first.id;
   }
 
   @override
@@ -99,27 +111,31 @@ class _WidgetEditorState extends State<_WidgetEditor> {
     super.dispose();
   }
 
-  List<WidgetLine> _lines(AppState app) {
+  List<WidgetLine> _items(AppState app) {
     return switch (widget.kind) {
       WidgetKind.notes =>
         app.sortedNotes
-            .take(3)
-            .map((n) => WidgetLine(n.title, n.preview, n.color))
+            .map((n) => WidgetLine(n.title, n.preview, n.color, id: n.id))
             .toList(),
       WidgetKind.texts =>
         app.sortedTexts
-            .take(3)
-            .map((t) => WidgetLine(t.title, t.preview, t.color))
+            .map((t) => WidgetLine(t.title, t.preview, t.color, id: t.id))
             .toList(),
       WidgetKind.reminders =>
-        app.upcomingReminders
-            .take(3)
+        app.sortedReminders
             .map(
-              (r) => WidgetLine(r.title, relativeReminder(r.dateTime), r.color),
+              (r) => WidgetLine(
+                r.title,
+                relativeReminder(r.dateTime),
+                r.color,
+                id: r.id,
+              ),
             )
             .toList(),
     };
   }
+
+  List<WidgetLine> _lines(AppState app) => _items(app);
 
   int _count(AppState app) => switch (widget.kind) {
     WidgetKind.notes => app.notes.length,
@@ -138,6 +154,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
     imageId: _imageId,
     imageData: _imageId == 'custom' ? _imageData : null,
     showCount: _showCount,
+    itemId: _itemId,
     createdAt: _existing?.createdAt ?? DateTime.now(),
   );
 
@@ -206,6 +223,7 @@ class _WidgetEditorState extends State<_WidgetEditor> {
     final p = KiwiPalette.of(app.settings);
     final theme = Theme.of(context);
     final lines = _lines(app);
+    final items = lines;
     final previewConfig = _config();
 
     return Dialog(
@@ -260,6 +278,43 @@ class _WidgetEditorState extends State<_WidgetEditor> {
                   isDense: true,
                 ),
               ),
+              const SizedBox(height: 14),
+              Text('Что показывать', style: theme.textTheme.labelMedium),
+              const SizedBox(height: 7),
+              if (items.isEmpty)
+                Text(
+                  'Пока нет ${switch (widget.kind) {
+                    WidgetKind.notes => 'заметок',
+                    WidgetKind.texts => 'текстов',
+                    WidgetKind.reminders => 'напоминаний',
+                  }}. Создай первый элемент — и он появится здесь.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: p.muted),
+                )
+              else
+                DropdownButtonFormField<String>(
+                  initialValue: items.any((item) => item.id == _itemId)
+                      ? _itemId
+                      : items.first.id,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    prefixIcon: Icon(Icons.push_pin_outlined, size: 19),
+                  ),
+                  items: [
+                    for (final item in items)
+                      DropdownMenuItem(
+                        value: item.id,
+                        child: Text(
+                          item.title.trim().isEmpty
+                              ? 'Без названия · ${item.subtitle}'
+                              : item.title.trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) => setState(() => _itemId = value),
+                ),
               const SizedBox(height: 14),
               Text('Стиль', style: theme.textTheme.labelMedium),
               const SizedBox(height: 7),

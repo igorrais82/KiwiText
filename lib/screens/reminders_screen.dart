@@ -114,18 +114,11 @@ class _RemindersScreenState extends State<RemindersScreen> {
                 onPressed: () =>
                     showWidgetEditor(context, WidgetKind.reminders),
               ),
-              FilledButton.icon(
+              KiwiAddButton(
                 onPressed: () => _create(context, desktop),
-                icon: const Icon(Icons.add_alarm_rounded, size: 20),
-                label: desktop || (!tokens.minimal && !narrow)
-                    ? const Text('Добавить')
-                    : const SizedBox.shrink(),
-                style: FilledButton.styleFrom(
-                  minimumSize: Size(tokens.minimal ? 46 : 0, 46),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: tokens.minimal || narrow ? 0 : 18,
-                  ),
-                ),
+                label: 'Добавить',
+                icon: Icons.add_alarm_rounded,
+                showLabel: desktop || (!tokens.minimal && !narrow),
               ),
             ],
           ),
@@ -328,9 +321,11 @@ class ReminderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = KiwiPalette.of(AppScope.of(context).settings);
+    final app = AppScope.of(context);
+    final p = KiwiPalette.of(app.settings);
     final theme = Theme.of(context);
     final accent = Color(reminder.color);
+    final meaning = app.colorMeaning(reminder.color);
     final glass = tokens.glass;
     final ink = glass
         ? (p.dark ? const Color(0xFFF4F8EC) : const Color(0xFF1B1F14))
@@ -543,6 +538,42 @@ class ReminderCard extends StatelessWidget {
                               ],
                             ),
                           ),
+                          if (meaning.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: ink.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: ink.withValues(alpha: 0.10),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: ink.withValues(alpha: 0.55),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    meaning,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: ink.withValues(alpha: 0.75),
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
                     ],

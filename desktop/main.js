@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, protocol, shell } = require('electron');
+const { app, BrowserWindow, Menu, protocol, session, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -69,6 +69,17 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // Микрофон для аудиозаметок: разрешаем только страницам самого KiwiText.
+  session.defaultSession.setPermissionRequestHandler(
+    (webContents, permission, callback) => {
+      callback(webContents.getURL().startsWith('kiwi://kiwitext/'));
+    },
+  );
+  session.defaultSession.setPermissionCheckHandler(
+    (webContents, permission, requestingOrigin) =>
+      requestingOrigin.startsWith('kiwi://kiwitext/'),
+  );
+
   protocol.handle('kiwi', async (request) => {
     try {
       const url = new URL(request.url);

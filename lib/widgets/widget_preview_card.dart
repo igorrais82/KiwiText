@@ -53,7 +53,14 @@ class WidgetPreviewCard extends StatelessWidget {
     };
 
     final image = _image();
-    final visibleLines = lines.take(image == null ? 3 : 2).toList();
+    WidgetLine? selected;
+    for (final line in lines) {
+      if (line.id == config.itemId) {
+        selected = line;
+        break;
+      }
+    }
+    selected ??= lines.isEmpty ? null : lines.first;
     final countLabel = switch (config.kind) {
       WidgetKind.notes => 'заметок',
       WidgetKind.texts => 'текстов',
@@ -135,83 +142,135 @@ class WidgetPreviewCard extends StatelessWidget {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 7),
-                          if (config.showCount)
+                          const SizedBox(height: 9),
+                          if (selected != null) ...[
                             Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  '$count',
-                                  style: TextStyle(
-                                    fontFamily: 'Nunito',
-                                    fontSize: 29,
-                                    height: 1,
-                                    fontWeight: FontWeight.w900,
-                                    color: style == WidgetStyle.minimal
-                                        ? onAccent
-                                        : accent,
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  margin: const EdgeInsets.only(top: 6),
+                                  decoration: BoxDecoration(
+                                    color: Color(selected.color),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: foreground.withValues(alpha: 0.18),
+                                    ),
                                   ),
                                 ),
-                                const SizedBox(width: 5),
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 2),
+                                const SizedBox(width: 7),
+                                Expanded(
                                   child: Text(
-                                    countLabel,
+                                    selected.title.trim().isEmpty
+                                        ? 'Без названия'
+                                        : selected.title.trim(),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontFamily: 'Nunito',
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: muted,
+                                      fontSize: 15.5,
+                                      height: 1.18,
+                                      fontWeight: FontWeight.w800,
+                                      color: foreground,
                                     ),
                                   ),
                                 ),
                               ],
                             ),
-                          const SizedBox(height: 6),
-                          for (final line in visibleLines)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 3),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 5,
-                                    height: 5,
-                                    decoration: BoxDecoration(
-                                      color: Color(line.color),
-                                      shape: BoxShape.circle,
+                            const SizedBox(height: 5),
+                            Text(
+                              selected.subtitle.trim().isEmpty
+                                  ? 'Пусто'
+                                  : selected.subtitle.trim(),
+                              maxLines: image == null ? 4 : 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'Nunito',
+                                fontSize: 10.5,
+                                height: 1.35,
+                                fontWeight: FontWeight.w500,
+                                color: foreground.withValues(alpha: 0.76),
+                              ),
+                            ),
+                            const Spacer(),
+                            Row(
+                              children: [
+                                Text(
+                                  'KiwiText',
+                                  style: TextStyle(
+                                    fontFamily: 'PlayfairDisplay',
+                                    fontStyle: FontStyle.italic,
+                                    fontSize: 10,
+                                    color: muted.withValues(alpha: 0.8),
+                                  ),
+                                ),
+                                const Spacer(),
+                                if (config.showCount)
+                                  Text(
+                                    '$count $countLabel',
+                                    style: TextStyle(
+                                      fontFamily: 'Nunito',
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: muted,
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
+                              ],
+                            ),
+                          ] else ...[
+                            if (config.showCount)
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    '$count',
+                                    style: TextStyle(
+                                      fontFamily: 'Nunito',
+                                      fontSize: 29,
+                                      height: 1,
+                                      fontWeight: FontWeight.w900,
+                                      color: style == WidgetStyle.minimal
+                                          ? onAccent
+                                          : accent,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 2),
                                     child: Text(
-                                      line.title.trim().isEmpty
-                                          ? 'Без названия'
-                                          : line.title.trim(),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                      countLabel,
                                       style: TextStyle(
                                         fontFamily: 'Nunito',
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: foreground.withValues(
-                                          alpha: 0.86,
-                                        ),
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: muted,
                                       ),
                                     ),
                                   ),
                                 ],
                               ),
+                            const Spacer(),
+                            Text(
+                              'Нет элементов',
+                              style: TextStyle(
+                                fontFamily: 'Nunito',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: foreground.withValues(alpha: 0.7),
+                              ),
                             ),
-                          const Spacer(),
-                          Text(
-                            'KiwiText',
-                            style: TextStyle(
-                              fontFamily: 'PlayfairDisplay',
-                              fontStyle: FontStyle.italic,
-                              fontSize: 10,
-                              color: muted.withValues(alpha: 0.8),
+                            const SizedBox(height: 6),
+                            Text(
+                              'KiwiText',
+                              style: TextStyle(
+                                fontFamily: 'PlayfairDisplay',
+                                fontStyle: FontStyle.italic,
+                                fontSize: 10,
+                                color: muted.withValues(alpha: 0.8),
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),

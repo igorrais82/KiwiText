@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/models.dart';
+import '../services/notification_service.dart';
 import '../services/widget_service.dart';
 import '../state/app_state.dart';
 import '../theme/kiwi_theme.dart';
@@ -124,7 +125,8 @@ class SettingsScreen extends StatelessWidget {
 
     final appearanceSection = _Section(
       title: 'Цвет и атмосфера',
-      subtitle: 'Болотно-зелёная палитра и почти чёрные чернила.',
+      subtitle:
+          'Акцент меняет настроение всего приложения: от киви до лаванды.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -135,39 +137,42 @@ class SettingsScreen extends StatelessWidget {
             runSpacing: 12,
             children: [
               for (var i = 0; i < kAccentColors.length; i++)
-                GestureDetector(
-                  onTap: () => app.setAccent(i),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: Color(kAccentColors[i]),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: s.accentIndex == i
-                            ? p.ink
-                            : Colors.black.withValues(alpha: 0.1),
-                        width: s.accentIndex == i ? 2.5 : 1,
+                Tooltip(
+                  message: kAccentNames[i],
+                  child: GestureDetector(
+                    onTap: () => app.setAccent(i),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: Color(kAccentColors[i]),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: s.accentIndex == i
+                              ? p.ink
+                              : Colors.black.withValues(alpha: 0.1),
+                          width: s.accentIndex == i ? 2.5 : 1,
+                        ),
+                        boxShadow: s.accentIndex == i
+                            ? [
+                                BoxShadow(
+                                  color: Color(kAccentColors[i])
+                                      .withValues(alpha: 0.45),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ]
+                            : null,
                       ),
-                      boxShadow: s.accentIndex == i
-                          ? [
-                              BoxShadow(
-                                color: Color(kAccentColors[i])
-                                    .withValues(alpha: 0.45),
-                                blurRadius: 10,
-                                offset: const Offset(0, 4),
-                              ),
-                            ]
+                      child: s.accentIndex == i
+                          ? const Icon(
+                              Icons.check_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            )
                           : null,
                     ),
-                    child: s.accentIndex == i
-                        ? const Icon(
-                            Icons.check_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          )
-                        : null,
                   ),
                 ),
             ],
@@ -201,6 +206,40 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+
+    final notificationsSection = _Section(
+      title: 'Уведомления',
+      subtitle: 'Настоящие системные напоминания. На Android разреши уведомления и точные будильники.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () async {
+                await NotificationService.instance.showTest();
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Если уведомление не появилось — проверь разрешения в настройках Android',
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.notifications_active_outlined, size: 19),
+              label: const Text('Проверить уведомление'),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Напоминания ставятся в системный планировщик: они придут, даже если приложение закрыто. '
+            'Режим «Будильник» дополнительно включает экран.',
+            style: theme.textTheme.bodySmall?.copyWith(color: p.muted),
           ),
         ],
       ),
@@ -297,7 +336,7 @@ class SettingsScreen extends StatelessWidget {
             runSpacing: 8,
             children: const [
               KiwiTag(
-                label: 'версия 1.0.0',
+                label: 'версия 1.1.0',
                 icon: Icon(Icons.info_outline_rounded),
               ),
               KiwiTag(
@@ -347,6 +386,8 @@ class SettingsScreen extends StatelessWidget {
                       textSection,
                       const SizedBox(height: 16),
                       appearanceSection,
+                      const SizedBox(height: 16),
+                      notificationsSection,
                     ],
                   ),
                 ),
@@ -371,6 +412,8 @@ class SettingsScreen extends StatelessWidget {
             textSection,
             const SizedBox(height: 16),
             appearanceSection,
+            const SizedBox(height: 16),
+            notificationsSection,
             const SizedBox(height: 16),
             dataSection,
             const SizedBox(height: 16),

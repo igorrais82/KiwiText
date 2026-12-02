@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, MaskFilter, BlurStyle;
 
@@ -619,11 +620,54 @@ class KiwiIconButton extends StatelessWidget {
   }
 }
 
+/// Кнопка «плюс»: с подписью на широком экране и ровно по центру на телефоне.
+class KiwiAddButton extends StatelessWidget {
+  const KiwiAddButton({
+    super.key,
+    required this.onPressed,
+    required this.label,
+    this.icon = Icons.add_rounded,
+    this.showLabel = true,
+  });
+
+  final VoidCallback? onPressed;
+  final String label;
+  final IconData icon;
+  final bool showLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!showLabel) {
+      return SizedBox(
+        width: 46,
+        height: 46,
+        child: FilledButton(
+          onPressed: onPressed,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(46, 46),
+            padding: EdgeInsets.zero,
+          ),
+          child: Icon(icon, size: 22),
+        ),
+      );
+    }
+    return FilledButton.icon(
+      onPressed: onPressed,
+      icon: Icon(icon, size: 20),
+      label: Text(label),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 46),
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+      ),
+    );
+  }
+}
+
 class KiwiSearchField extends StatelessWidget {
   const KiwiSearchField({
     super.key,
     required this.controller,
-    this.hint = 'РџРѕРёСЃРєвЂ¦',
+    this.hint = 'Поиск…',
     this.onChanged,
     this.width,
   });
@@ -732,8 +776,8 @@ class KiwiConfirmDialog extends StatelessWidget {
     super.key,
     required this.title,
     required this.message,
-    this.confirmLabel = 'Р”Р°',
-    this.cancelLabel = 'РќРµС‚',
+    this.confirmLabel = 'Да',
+    this.cancelLabel = 'Нет',
     this.danger = true,
     this.icon,
   });
@@ -749,8 +793,8 @@ class KiwiConfirmDialog extends StatelessWidget {
     BuildContext context, {
     required String title,
     required String message,
-    String confirmLabel = 'Р”Р°',
-    String cancelLabel = 'РќРµС‚',
+    String confirmLabel = 'Да',
+    String cancelLabel = 'Нет',
     bool danger = true,
     Widget? icon,
   }) async {
@@ -826,45 +870,173 @@ class KiwiColorPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final app = AppScope.of(context);
     return Wrap(
-      spacing: 10,
-      runSpacing: 10,
+      spacing: 9,
+      runSpacing: 9,
       children: [
         for (final c in kNoteColors)
-          GestureDetector(
-            onTap: () => onSelected(c),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              width: compact ? 30 : 38,
-              height: compact ? 30 : 38,
-              decoration: BoxDecoration(
-                color: Color(c),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: selected == c
-                      ? Theme.of(context).colorScheme.onSurface
-                      : Colors.black.withValues(alpha: 0.08),
-                  width: selected == c ? 2.4 : 1,
-                ),
-                boxShadow: [
-                  if (selected == c)
-                    BoxShadow(
-                      color: Color(c).withValues(alpha: 0.5),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
+          Builder(
+            builder: (context) {
+              final meaning = app.colorMeaning(c);
+              final label = meaning.isEmpty
+                  ? noteColorName(c)
+                  : '${noteColorName(c)} · $meaning';
+              return Tooltip(
+                message: label,
+                child: GestureDetector(
+                  onTap: () => onSelected(c),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    width: compact ? 30 : 38,
+                    height: compact ? 30 : 38,
+                    decoration: BoxDecoration(
+                      color: Color(c),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: selected == c
+                            ? Theme.of(context).colorScheme.onSurface
+                            : Colors.black.withValues(alpha: 0.08),
+                        width: selected == c ? 2.4 : 1,
+                      ),
+                      boxShadow: [
+                        if (selected == c)
+                          BoxShadow(
+                            color: Color(c).withValues(alpha: 0.5),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                      ],
                     ),
-                ],
+                    child: selected == c
+                        ? Icon(
+                            Icons.check_rounded,
+                            size: compact ? 16 : 20,
+                            color: KiwiPalette.of(app.settings).onNote(c),
+                          )
+                        : null,
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
+/// Поле «что означает этот цвет» для заметок и напоминаний.
+class KiwiColorMeaningField extends StatefulWidget {
+  const KiwiColorMeaningField({
+    super.key,
+    required this.color,
+    this.compact = false,
+  });
+
+  final int color;
+  final bool compact;
+
+  @override
+  State<KiwiColorMeaningField> createState() => _KiwiColorMeaningFieldState();
+}
+
+class _KiwiColorMeaningFieldState extends State<KiwiColorMeaningField> {
+  final TextEditingController _controller = TextEditingController();
+  final FocusNode _focus = FocusNode();
+  Timer? _timer;
+  AppState? _app;
+  int? _loadedColor;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _app = AppScope.of(context);
+    if (_loadedColor != widget.color) {
+      _loadedColor = widget.color;
+      _controller.text = _app?.colorMeaning(widget.color) ?? '';
+    }
+  }
+
+  @override
+  void didUpdateWidget(KiwiColorMeaningField old) {
+    super.didUpdateWidget(old);
+    if (old.color != widget.color) {
+      _timer?.cancel();
+      _loadedColor = widget.color;
+      _controller.text = _app?.colorMeaning(widget.color) ?? '';
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    final text = _controller.text;
+    if (text.trim().isNotEmpty ||
+        _app?.colorMeaning(widget.color).isNotEmpty == true) {
+      _app?.setColorMeaning(widget.color, text);
+    }
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String value) {
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 320), () {
+      _app?.setColorMeaning(widget.color, value);
+    });
+  }
+
+  void _clear() {
+    _controller.clear();
+    _timer?.cancel();
+    _app?.setColorMeaning(widget.color, '');
+    _focus.requestFocus();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final p = KiwiPalette.of(AppScope.of(context).settings);
+    return Row(
+      children: [
+        Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: Color(widget.color),
+            shape: BoxShape.circle,
+            border: Border.all(color: p.ink.withValues(alpha: 0.16)),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: TextField(
+            controller: _controller,
+            focusNode: _focus,
+            onChanged: _onChanged,
+            textInputAction: TextInputAction.done,
+            style: theme.textTheme.bodyMedium,
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: 'Значение цвета, например «работа»',
+              hintStyle: theme.textTheme.bodySmall?.copyWith(
+                color: p.muted.withValues(alpha: 0.8),
               ),
-              child: selected == c
-                  ? Icon(
-                      Icons.check_rounded,
-                      size: compact ? 16 : 20,
-                      color: KiwiPalette.of(AppScope.of(context).settings)
-                          .onNote(c),
-                    )
-                  : null,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: widget.compact ? 9 : 12,
+              ),
+              suffixIcon: _controller.text.trim().isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Очистить',
+                      onPressed: _clear,
+                      icon: const Icon(Icons.close_rounded, size: 17),
+                    ),
             ),
           ),
+        ),
       ],
     );
   }

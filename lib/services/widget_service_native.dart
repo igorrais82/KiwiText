@@ -42,13 +42,26 @@ Future<bool> install({
       logicalSize: const Size(300, 180),
       pixelRatio: 2.0,
     );
+    WidgetLine? selected;
+    for (final line in lines) {
+      if (line.id == config.itemId) {
+        selected = line;
+        break;
+      }
+    }
+    selected ??= lines.isEmpty ? null : lines.first;
     await HomeWidget.saveWidgetData<String>(
       '${kind.name}_widget_title',
       config.title,
     );
     await HomeWidget.saveWidgetData<String>(
       '${kind.name}_widget_subtitle',
-      '$count ${_countLabel(kind)}',
+      selected == null
+          ? '$count ${_countLabel(kind)}'
+          : [
+              if (selected.title.trim().isNotEmpty) selected.title.trim(),
+              if (selected.subtitle.trim().isNotEmpty) selected.subtitle.trim(),
+            ].join(' · '),
     );
     await HomeWidget.updateWidget(qualifiedAndroidName: _qualified(kind));
     try {

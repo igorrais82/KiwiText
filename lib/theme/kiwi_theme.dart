@@ -38,34 +38,34 @@ class KiwiPalette {
       kAccentColors[settings.accentIndex % kAccentColors.length],
     );
     if (settings.dark) {
-      final bg = Color.lerp(const Color(0xFF090E07), base, 0.04)!;
-      final surface = Color.lerp(const Color(0xFF12180D), base, 0.06)!;
+      final bg = Color.lerp(const Color(0xFF090E07), base, 0.06)!;
+      final surface = Color.lerp(const Color(0xFF12180D), base, 0.09)!;
       return KiwiPalette(
         background: bg,
         surface: surface,
-        surfaceAlt: Color.lerp(surface, base, 0.15)!,
+        surfaceAlt: Color.lerp(surface, base, 0.18)!,
         ink: const Color(0xFFF1F5E7),
         muted: const Color(0xFF9CAA88),
-        accent: Color.lerp(base, const Color(0xFFD9E8B4), 0.55)!,
-        accentSoft: Color.lerp(surface, base, 0.30)!,
-        outline: Color.lerp(surface, const Color(0xFFD6E2C2), 0.16)!,
+        accent: Color.lerp(base, const Color(0xFFF2F7E8), 0.50)!,
+        accentSoft: Color.lerp(surface, base, 0.32)!,
+        outline: Color.lerp(surface, const Color(0xFFD8DED0), 0.18)!,
         cork: const Color(0xFF6A5337),
         corkDark: const Color(0xFF433321),
         shadow: const Color(0xCC000000),
         dark: true,
       );
     }
-    final bg = Color.lerp(base, const Color(0xFFE9F3D0), 0.84)!;
-    final surface = Color.lerp(base, const Color(0xFFFDFDF6), 0.955)!;
+    final bg = Color.lerp(const Color(0xFFF5F7EE), base, 0.26)!;
+    final surface = Color.lerp(const Color(0xFFFDFDF8), base, 0.05)!;
     return KiwiPalette(
       background: bg,
       surface: surface,
-      surfaceAlt: Color.lerp(base, const Color(0xFFE3EFC8), 0.78)!,
+      surfaceAlt: Color.lerp(const Color(0xFFE9EEDD), base, 0.34)!,
       ink: const Color(0xFF1B1F14),
       muted: Color.lerp(base, const Color(0xFF46503A), 0.60)!,
       accent: base,
-      accentSoft: Color.lerp(base, const Color(0xFFE6F2CA), 0.76)!,
-      outline: Color.lerp(base, const Color(0xFFE9F3D0), 0.60)!,
+      accentSoft: Color.lerp(base, const Color(0xFFEAF0DA), 0.74)!,
+      outline: Color.lerp(const Color(0xFFE7EBDD), base, 0.42)!,
       cork: const Color(0xFFB58A5B),
       corkDark: const Color(0xFF7A5735),
       shadow: const Color(0x33000000),

@@ -84,6 +84,7 @@ class KiwiTextApp extends StatelessWidget {
                 animations: s.animations,
                 defaultNoteFont: s.defaultNoteFont,
                 compactNav: s.compactNav,
+                colorMeanings: s.colorMeanings,
               ),
             ),
             themeMode: s.dark ? ThemeMode.dark : ThemeMode.light,

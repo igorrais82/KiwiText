@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -5,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
+import '../services/notification_service.dart';
 
 class AppState extends ChangeNotifier {
   AppState._(
@@ -105,7 +107,16 @@ class AppState extends ChangeNotifier {
               (e) => WidgetConfig.fromJson((e as Map).cast<String, dynamic>()),
             )
             .toList();
-        return AppState._(prefs, settings, notes, texts, reminders, widgets);
+        final state = AppState._(
+          prefs,
+          settings,
+          notes,
+          texts,
+          reminders,
+          widgets,
+        );
+        unawaited(NotificationService.instance.syncAll(state._reminders));
+        return state;
       } catch (_) {
         // Повреждённые данные — начинаем с демо-набора.
       }
@@ -113,6 +124,7 @@ class AppState extends ChangeNotifier {
     final fresh = AppState._(prefs, AppSettings(), [], [], [], []);
     fresh._seed();
     await fresh._persist();
+    unawaited(NotificationService.instance.syncAll(fresh._reminders));
     return fresh;
   }
 
@@ -170,8 +182,25 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
+  String colorMeaning(int color) => _settings.meaningFor(color);
+
+  void setColorMeaning(int color, String value) {
+    final text = value.trim();
+    if (text.isEmpty) {
+      _settings.colorMeanings.remove(color);
+    } else {
+      _settings.colorMeanings[color] = text;
+    }
+    _changed();
+  }
+
   // ---------- Заметки ----------
-  Note createNote({String? title, int? color, String? fontId}) {
+  Note createNote({
+    String? title,
+    int? color,
+    String? fontId,
+    NoteKind kind = NoteKind.text,
+  }) {
     final now = DateTime.now();
     final note = Note(
       id: _newId(),
@@ -179,6 +208,7 @@ class AppState extends ChangeNotifier {
       content: '',
       color: color ?? kNoteColors[_notes.length % kNoteColors.length],
       fontId: fontId ?? _settings.defaultNoteFont,
+      kind: kind,
       createdAt: now,
       updatedAt: now,
     );
@@ -212,6 +242,10 @@ class AppState extends ChangeNotifier {
         fontSize: note.fontSize,
         bold: note.bold,
         italic: note.italic,
+        kind: note.kind,
+        deltaJson: note.deltaJson,
+        audioData: note.audioData,
+        audioDurationMs: note.audioDurationMs,
         createdAt: now,
         updatedAt: now,
       ),
@@ -269,6 +303,7 @@ class AppState extends ChangeNotifier {
     );
     _reminders.add(reminder);
     _changed();
+    unawaited(NotificationService.instance.schedule(reminder));
     return reminder;
   }
 
@@ -277,16 +312,27 @@ class AppState extends ChangeNotifier {
     if (i == -1) return;
     _reminders[i] = reminder;
     _changed();
+    unawaited(NotificationService.instance.schedule(reminder));
   }
 
   void deleteReminder(String id) {
-    _reminders.removeWhere((e) => e.id == id);
+    final index = _reminders.indexWhere((e) => e.id == id);
+    if (index != -1) {
+      final reminder = _reminders[index];
+      _reminders.removeAt(index);
+      unawaited(NotificationService.instance.cancel(reminder));
+    }
     _changed();
   }
 
   void toggleReminder(Reminder reminder, bool done) {
     reminder.done = done;
     _changed();
+    if (done) {
+      unawaited(NotificationService.instance.cancel(reminder));
+    } else {
+      unawaited(NotificationService.instance.schedule(reminder));
+    }
   }
 
   int get dueCount => _reminders
@@ -303,6 +349,7 @@ class AppState extends ChangeNotifier {
     _reminders.clear();
     _widgets.clear();
     _changed();
+    unawaited(NotificationService.instance.cancelAll());
   }
 
   Future<void> restoreDemo() async {
@@ -313,6 +360,7 @@ class AppState extends ChangeNotifier {
     _seed();
     await _persist();
     notifyListeners();
+    unawaited(NotificationService.instance.syncAll(_reminders));
   }
 
   void _seed() {

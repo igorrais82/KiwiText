@@ -1,12 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/material.dart' as fw show TextSelectionThemeData;
 import 'package:flutter/services.dart';
+import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/models.dart';
+import '../services/audio_note_service.dart';
 import '../state/app_state.dart';
 import '../theme/kiwi_theme.dart';
+import '../widgets/audio_note_player.dart';
 import '../widgets/common.dart';
 
 class NoteEditorScreen extends StatelessWidget {
@@ -64,19 +68,43 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
   late final TextEditingController _title = TextEditingController(
     text: widget.note.title,
   );
-  late final TextEditingController _content = TextEditingController(
-    text: widget.note.content,
-  );
+  late final quill.QuillController _quill;
   final FocusNode _contentFocus = FocusNode();
   Timer? _saveTimer;
+  Timer? _recordTicker;
+  bool _recording = false;
+  Duration _recordElapsed = Duration.zero;
   bool _saved = true;
   AppState? _app;
 
   @override
   void initState() {
     super.initState();
+    _quill = quill.QuillController(
+      document: _documentFromNote(widget.note),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
     _title.addListener(_scheduleSave);
-    _content.addListener(_scheduleSave);
+    _quill.addListener(_onQuillChanged);
+  }
+
+  quill.Document _documentFromNote(Note note) {
+    final raw = note.deltaJson;
+    if (raw != null && raw.trim().isNotEmpty) {
+      try {
+        return quill.Document.fromJson(jsonDecode(raw) as List);
+      } catch (_) {
+        // Ниже соберём документ из обычного текста.
+      }
+    }
+    final document = quill.Document();
+    if (note.content.isNotEmpty) document.insert(0, note.content);
+    return document;
+  }
+
+  void _onQuillChanged() {
+    _scheduleSave();
+    if (mounted) setState(() {});
   }
 
   @override
@@ -88,26 +116,45 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
   @override
   void dispose() {
     _saveTimer?.cancel();
+    _recordTicker?.cancel();
+    if (_recording) AudioNoteService.instance.cancel();
     if (_app != null) {
-      _note = _note.copyWith(title: _title.text, content: _content.text);
+      _note = _note.copyWith(
+        title: _title.text,
+        content: _note.isAudio ? _note.content : _plainText(),
+        deltaJson: _note.isAudio
+            ? _note.deltaJson
+            : jsonEncode(_quill.document.toDelta().toJson()),
+      );
       _app!.updateNote(_note);
     }
     _title.dispose();
-    _content.dispose();
+    _quill.dispose();
     _contentFocus.dispose();
     super.dispose();
   }
 
+  String _plainText() {
+    final text = _quill.document.toPlainText();
+    return text.endsWith('\n') ? text.substring(0, text.length - 1) : text;
+  }
+
   void _scheduleSave() {
     _saveTimer?.cancel();
-    setState(() => _saved = false);
+    if (_saved) setState(() => _saved = false);
     _saveTimer = Timer(const Duration(milliseconds: 450), _flush);
   }
 
   void _flush() {
     final app = _app;
     if (app == null) return;
-    _note = _note.copyWith(title: _title.text, content: _content.text);
+    _note = _note.copyWith(
+      title: _title.text,
+      content: _note.isAudio ? _note.content : _plainText(),
+      deltaJson: _note.isAudio
+          ? _note.deltaJson
+          : jsonEncode(_quill.document.toDelta().toJson()),
+    );
     app.updateNote(_note);
     if (mounted && !_saved) setState(() => _saved = true);
   }
@@ -121,22 +168,131 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
     _saveTimer = Timer(const Duration(milliseconds: 120), _flush);
   }
 
-  void _insert(String text, {int? cursorOffset}) {
-    final value = _content.value;
-    final start = value.selection.isValid
-        ? value.selection.start
-        : value.text.length;
-    final end = value.selection.isValid
-        ? value.selection.end
-        : value.text.length;
-    final newText = value.text.replaceRange(start, end, text);
-    _content.value = TextEditingValue(
-      text: newText,
-      selection: TextSelection.collapsed(
-        offset: (cursorOffset ?? start + text.length).clamp(0, newText.length),
-      ),
+  void _insertText(String text) {
+    final selection = _quill.selection;
+    final index = selection.isValid
+        ? selection.start
+        : (_quill.document.length - 1).clamp(0, _quill.document.length);
+    _quill.document.insert(index, text);
+    _quill.updateSelection(
+      TextSelection.collapsed(offset: index + text.length),
+      quill.ChangeSource.local,
     );
     _contentFocus.requestFocus();
+  }
+
+  Map<String, quill.Attribute> get _attrs =>
+      _quill.getSelectionStyle().attributes;
+
+  bool _active(quill.Attribute attr) {
+    final current = _attrs[attr.key];
+    if (current == null) return false;
+    if (attr.key == 'list') return current.value == attr.value;
+    if (attr.key == 'background') return true;
+    return true;
+  }
+
+  void _toggle(quill.Attribute attr) {
+    final active = _active(attr);
+    _quill.skipRequestKeyboard = !attr.isInline;
+    _quill.formatSelection(active ? quill.Attribute.clone(attr, null) : attr);
+  }
+
+  void _toggleChecklist() {
+    final current = _attrs['list']?.value;
+    _quill.skipRequestKeyboard = true;
+    if (current == 'checked' || current == 'unchecked') {
+      _quill.formatSelection(quill.Attribute.clone(quill.Attribute.list, null));
+    } else {
+      _quill.formatSelection(quill.Attribute.unchecked);
+    }
+  }
+
+  void _applyHighlight() {
+    final current = _attrs['background'];
+    _quill.formatSelection(
+      current == null
+          ? quill.Attribute.clone(quill.Attribute.background, '#FFE59E')
+          : quill.Attribute.clone(quill.Attribute.background, null),
+    );
+  }
+
+  void _clearFormat() {
+    for (final attr in <quill.Attribute>[
+      quill.Attribute.bold,
+      quill.Attribute.italic,
+      quill.Attribute.underline,
+      quill.Attribute.strikeThrough,
+      quill.Attribute.background,
+      quill.Attribute.color,
+      quill.Attribute.list,
+    ]) {
+      _quill.formatSelection(quill.Attribute.clone(attr, null));
+    }
+  }
+
+  String _formatClock(Duration value) {
+    final m = value.inMinutes;
+    final s = value.inSeconds % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _startRecording() async {
+    final error = await AudioNoteService.instance.start();
+    if (!mounted) return;
+    if (error != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
+    setState(() {
+      _recording = true;
+      _recordElapsed = Duration.zero;
+    });
+    _recordTicker?.cancel();
+    _recordTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _recordElapsed = AudioNoteService.instance.elapsed);
+      if (_recordElapsed.inMinutes >= 3) _stopRecording();
+    });
+  }
+
+  Future<void> _stopRecording() async {
+    _recordTicker?.cancel();
+    _recordTicker = null;
+    final recording = await AudioNoteService.instance.stop();
+    if (!mounted) return;
+    setState(() {
+      _recording = false;
+      _recordElapsed = Duration.zero;
+    });
+    if (recording == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Запись не сохранилась. Попробуй ещё раз'),
+        ),
+      );
+      return;
+    }
+    if (recording.size > 2400000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Запись слишком длинная. Максимум — около 3 минут'),
+        ),
+      );
+      return;
+    }
+    _setNote(
+      _note.copyWith(
+        audioData: base64Encode(recording.bytes),
+        audioDurationMs: recording.durationMs,
+        kind: NoteKind.audio,
+      ),
+    );
+  }
+
+  void _deleteRecording() {
+    _setNote(_note.copyWith(clearAudio: true));
   }
 
   Future<void> _confirmDelete() async {
@@ -169,14 +325,11 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
       title: _note.title.trim().isEmpty ? 'Заметка' : _note.title.trim(),
       color: _note.color,
     );
+    final plain = _plainText();
     doc.deltaJson = jsonEncode([
-      {
-        'insert': _content.text.isEmpty
-            ? '${_note.title}\n'
-            : '${_content.text}\n',
-      },
+      {'insert': plain.isEmpty ? '${_note.title}\n' : '$plain\n'},
     ]);
-    doc.plainText = _content.text;
+    doc.plainText = plain;
     app.updateText(doc);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Заметка сохранена во вкладке «Тексты»')),
@@ -184,36 +337,10 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
   }
 
   void _copy() {
-    Clipboard.setData(ClipboardData(text: _content.text));
+    final text = _note.isAudio ? _note.preview : _plainText();
+    Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Текст скопирован')));
-  }
-
-  List<String> _suggestions() {
-    final words = <String>{
-      'Сегодня',
-      'Важно',
-      'Идея',
-      'Купить',
-      'Позвонить',
-      'Не забыть',
-    };
-    final matches = RegExp(r'[\p{L}]{4,}', unicode: true)
-        .allMatches(_content.text.toLowerCase())
-        .map((m) => m.group(0)!)
-        .where((w) => !words.map((e) => e.toLowerCase()).contains(w))
-        .toList();
-    final counts = <String, int>{};
-    for (final m in matches) {
-      counts[m] = (counts[m] ?? 0) + 1;
-    }
-    final popular = counts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    for (final e in popular.take(6)) {
-      final w = e.key;
-      words.add('${w[0].toUpperCase()}${w.substring(1)}');
-    }
-    return words.take(10).toList();
   }
 
   @override
@@ -232,7 +359,7 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
         ? (p.dark ? const Color(0xFFF4F8EC) : const Color(0xFF1B1F14))
         : p.onNote(_note.color);
     final theme = Theme.of(context);
-    final suggestions = _suggestions();
+    final styles = _quillStyles(context, ink);
 
     final content = CustomPaint(
       painter: glass
@@ -281,60 +408,70 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        _FontPicker(
-                          note: _note,
-                          ink: ink,
-                          onChanged: (id) =>
-                              _setNote(_note.copyWith(fontId: id)),
-                        ),
-                        const SizedBox(width: 8),
-                        _ToolButton(
-                          icon: Icons.remove_rounded,
-                          ink: ink,
-                          tooltip: 'Меньше шрифт',
-                          onTap: () => _setNote(
-                            _note.copyWith(
-                              fontSize: (_note.fontSize - 1).clamp(11, 34),
+                        if (!_note.isAudio) ...[
+                          _FontPicker(
+                            note: _note,
+                            ink: ink,
+                            onChanged: (id) =>
+                                _setNote(_note.copyWith(fontId: id)),
+                          ),
+                          const SizedBox(width: 8),
+                          _ToolButton(
+                            icon: Icons.remove_rounded,
+                            ink: ink,
+                            tooltip: 'Меньше шрифт',
+                            onTap: () => _setNote(
+                              _note.copyWith(
+                                fontSize: (_note.fontSize - 1).clamp(11, 34),
+                              ),
                             ),
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
-                          child: Text(
-                            _note.fontSize.toStringAsFixed(0),
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: ink.withValues(alpha: 0.7),
-                              fontWeight: FontWeight.w800,
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: Text(
+                              _note.fontSize.toStringAsFixed(0),
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: ink.withValues(alpha: 0.7),
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
-                        ),
-                        _ToolButton(
-                          icon: Icons.add_rounded,
-                          ink: ink,
-                          tooltip: 'Больше шрифт',
-                          onTap: () => _setNote(
-                            _note.copyWith(
-                              fontSize: (_note.fontSize + 1).clamp(11, 34),
+                          _ToolButton(
+                            icon: Icons.add_rounded,
+                            ink: ink,
+                            tooltip: 'Больше шрифт',
+                            onTap: () => _setNote(
+                              _note.copyWith(
+                                fontSize: (_note.fontSize + 1).clamp(11, 34),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        _ToolButton(
-                          icon: Icons.format_bold_rounded,
-                          ink: ink,
-                          active: _note.bold,
-                          tooltip: 'Жирный',
-                          onTap: () =>
-                              _setNote(_note.copyWith(bold: !_note.bold)),
-                        ),
-                        _ToolButton(
-                          icon: Icons.format_italic_rounded,
-                          ink: ink,
-                          active: _note.italic,
-                          tooltip: 'Курсив',
-                          onTap: () =>
-                              _setNote(_note.copyWith(italic: !_note.italic)),
-                        ),
+                          const SizedBox(width: 6),
+                          _ToolButton(
+                            icon: Icons.format_bold_rounded,
+                            ink: ink,
+                            active: _active(quill.Attribute.bold),
+                            tooltip: 'Жирный',
+                            onTap: () => _toggle(quill.Attribute.bold),
+                          ),
+                          _ToolButton(
+                            icon: Icons.format_italic_rounded,
+                            ink: ink,
+                            active: _active(quill.Attribute.italic),
+                            tooltip: 'Курсив',
+                            onTap: () => _toggle(quill.Attribute.italic),
+                          ),
+                        ] else
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Text(
+                              'Голосовая заметка',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: ink.withValues(alpha: 0.65),
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -348,44 +485,29 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
             ),
           ),
           Divider(color: ink.withValues(alpha: 0.12), height: 1),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
-              child: TextField(
-                controller: _content,
+          if (_note.isAudio)
+            Expanded(child: _buildAudioPane(context, ink, tokens, p))
+          else ...[
+            Expanded(
+              child: quill.QuillEditor.basic(
+                controller: _quill,
                 focusNode: _contentFocus,
-                maxLines: null,
-                expands: true,
-                textAlignVertical: TextAlignVertical.top,
-                cursorColor: ink,
-                keyboardType: TextInputType.multiline,
-                style: TextStyle(
-                  fontFamily: _note.font.family,
-                  fontSize: _note.fontSize,
-                  height: 1.55,
-                  color: ink,
-                  fontWeight: _note.bold ? FontWeight.w700 : FontWeight.w400,
-                  fontStyle: _note.italic ? FontStyle.italic : FontStyle.normal,
-                ),
-                decoration: InputDecoration(
-                  hintText: 'Пиши здесь. Всё остальное подождёт…',
-                  hintStyle: TextStyle(
-                    fontFamily: _note.font.family,
-                    fontSize: _note.fontSize,
-                    color: ink.withValues(alpha: 0.32),
+                config: quill.QuillEditorConfig(
+                  placeholder: 'Пиши здесь. Всё остальное подождёт…',
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+                  expands: true,
+                  checkBoxReadOnly: false,
+                  customStyles: styles,
+                  textSelectionThemeData: fw.TextSelectionThemeData(
+                    cursorColor: ink,
+                    selectionColor: ink.withValues(alpha: 0.22),
+                    selectionHandleColor: ink,
                   ),
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                  isDense: true,
                 ),
               ),
             ),
-          ),
-          _buildSuggestions(context, ink, tokens, suggestions),
-          _buildTools(context, ink, p, tokens),
+            _buildTools(context, ink, p, tokens),
+          ],
         ],
       ),
     );
@@ -424,10 +546,8 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
     );
 
     return Stack(
-      children: [
-        Positioned.fill(child: card),
-        if (!widget.embedded) const SizedBox.shrink(),
-      ],
+      fit: StackFit.expand,
+      children: [Positioned.fill(child: card)],
     );
   }
 
@@ -539,65 +659,151 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
     );
   }
 
-  Widget _buildSuggestions(
+  Widget _buildAudioPane(
     BuildContext context,
     Color ink,
     UiTokens tokens,
-    List<String> suggestions,
+    KiwiPalette p,
   ) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 4, 18, 6),
+    final hasAudio = _note.hasAudio;
+    final display = _recording
+        ? _recordElapsed
+        : Duration(milliseconds: _note.audioDurationMs);
+    final recordingColor = const Color(0xFFB4544A);
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (tokens.showHeaderSubtitle)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 5),
-              child: Text(
-                'ПОДСКАЗКИ СЛОВ',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: ink.withValues(alpha: 0.45),
-                  letterSpacing: 1.2,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 9,
+          GestureDetector(
+            onTap: _recording ? _stopRecording : _startRecording,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: 112,
+              height: 112,
+              decoration: BoxDecoration(
+                color: _recording
+                    ? recordingColor
+                    : ink.withValues(alpha: 0.10),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: _recording
+                      ? Colors.white.withValues(alpha: 0.55)
+                      : ink.withValues(alpha: 0.18),
+                  width: 2,
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: (_recording ? recordingColor : ink).withValues(
+                      alpha: _recording ? 0.38 : 0.10,
+                    ),
+                    blurRadius: _recording ? 26 : 14,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Icon(
+                _recording ? Icons.stop_rounded : Icons.mic_rounded,
+                size: 46,
+                color: _recording ? Colors.white : ink,
               ),
             ),
-          SizedBox(
-            height: 30,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: suggestions.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
-              itemBuilder: (context, i) {
-                final word = suggestions[i];
-                return InkWell(
-                  borderRadius: BorderRadius.circular(99),
-                  onTap: () => _insert('$word '),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: ink.withValues(alpha: 0.07),
-                      borderRadius: BorderRadius.circular(99),
-                      border: Border.all(color: ink.withValues(alpha: 0.13)),
-                    ),
-                    child: Text(
-                      word,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: ink.withValues(alpha: 0.78),
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                );
-              },
+          ),
+          const SizedBox(height: 16),
+          Text(
+            _recording
+                ? 'Идёт запись · ${_formatClock(display)}'
+                : hasAudio
+                ? 'Запись готова · ${_formatClock(display)}'
+                : 'Запиши голосовую заметку',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: ink,
+              fontWeight: FontWeight.w800,
             ),
           ),
+          const SizedBox(height: 5),
+          Text(
+            _recording
+                ? 'До 3 минут. Нажми ещё раз, чтобы остановиться.'
+                : 'Звук сохранится внутри заметки и будет доступен офлайн.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: ink.withValues(alpha: 0.62),
+            ),
+          ),
+          if (hasAudio && !_recording) ...[
+            const SizedBox(height: 20),
+            AudioNotePlayer(
+              key: ValueKey(_note.audioData?.length),
+              data: _note.audioData!,
+              durationMs: _note.audioDurationMs,
+              accent: p.accent,
+              ink: ink,
+            ),
+          ],
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _recording
+                      ? _stopRecording
+                      : (_note.isAudio ? _startRecording : null),
+                  icon: Icon(
+                    _recording ? Icons.stop_rounded : Icons.mic_rounded,
+                    size: 19,
+                  ),
+                  label: Text(
+                    _recording
+                        ? 'Остановить'
+                        : (hasAudio ? 'Перезаписать' : 'Записать'),
+                  ),
+                ),
+              ),
+              if (hasAudio && !_recording) ...[
+                const SizedBox(width: 10),
+                IconButton.outlined(
+                  tooltip: 'Удалить запись',
+                  onPressed: _deleteRecording,
+                  icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                ),
+              ],
+            ],
+          ),
         ],
+      ),
+    );
+  }
+
+  quill.DefaultStyles _quillStyles(BuildContext context, Color ink) {
+    final base = quill.DefaultStyles.getInstance(context);
+    final paragraph = TextStyle(
+      fontFamily: _note.font.family,
+      fontSize: _note.fontSize,
+      height: 1.55,
+      color: ink,
+      fontWeight: _note.bold ? FontWeight.w700 : FontWeight.w400,
+      fontStyle: _note.italic ? FontStyle.italic : FontStyle.normal,
+    );
+    return base.merge(
+      quill.DefaultStyles(
+        paragraph: quill.DefaultTextBlockStyle(
+          paragraph,
+          const quill.HorizontalSpacing(0, 0),
+          const quill.VerticalSpacing(2, 2),
+          const quill.VerticalSpacing(0, 0),
+          null,
+        ),
+        lists: quill.DefaultListBlockStyle(
+          paragraph,
+          const quill.HorizontalSpacing(0, 0),
+          const quill.VerticalSpacing(2, 2),
+          const quill.VerticalSpacing(0, 0),
+          null,
+          null,
+        ),
       ),
     );
   }
@@ -609,6 +815,8 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
     UiTokens tokens,
   ) {
     final theme = Theme.of(context);
+    final listValue = _attrs['list']?.value;
+    final checklistActive = listValue == 'checked' || listValue == 'unchecked';
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 5, 12, 7),
       decoration: BoxDecoration(
@@ -618,16 +826,38 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
       child: Row(
         children: [
           _ToolButton(
-            icon: Icons.checklist_rounded,
-            ink: ink,
-            tooltip: 'Чек-лист',
-            onTap: () => _insert('☐ '),
-          ),
-          _ToolButton(
             icon: Icons.format_list_bulleted_rounded,
             ink: ink,
+            active: _active(quill.Attribute.ul),
             tooltip: 'Список',
-            onTap: () => _insert('• '),
+            onTap: () => _toggle(quill.Attribute.ul),
+          ),
+          _ToolButton(
+            icon: Icons.format_list_numbered_rounded,
+            ink: ink,
+            active: _active(quill.Attribute.ol),
+            tooltip: 'Нумерованный список',
+            onTap: () => _toggle(quill.Attribute.ol),
+          ),
+          _ToolButton(
+            icon: Icons.checklist_rounded,
+            ink: ink,
+            active: checklistActive,
+            tooltip: 'Чек-лист',
+            onTap: _toggleChecklist,
+          ),
+          _ToolButton(
+            icon: Icons.highlight_rounded,
+            ink: ink,
+            active: _attrs['background'] != null,
+            tooltip: 'Выделение',
+            onTap: _applyHighlight,
+          ),
+          _ToolButton(
+            icon: Icons.format_clear_rounded,
+            ink: ink,
+            tooltip: 'Убрать формат',
+            onTap: _clearFormat,
           ),
           _ToolButton(
             icon: Icons.calendar_today_outlined,
@@ -635,7 +865,7 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
             tooltip: 'Дата',
             onTap: () {
               final now = DateTime.now();
-              _insert(
+              _insertText(
                 '${now.day.toString().padLeft(2, '0')}.${now.month.toString().padLeft(2, '0')}.${now.year}',
               );
             },
@@ -644,12 +874,12 @@ class _NoteEditorPanelState extends State<NoteEditorPanel> {
             icon: Icons.horizontal_rule_rounded,
             ink: ink,
             tooltip: 'Разделитель',
-            onTap: () => _insert('\n— — —\n'),
+            onTap: () => _insertText('\n— — —\n'),
           ),
           const Spacer(),
           if (tokens.showWordCount || tokens.detailed)
             Text(
-              '${_content.text.trim().isEmpty ? 0 : _content.text.trim().split(RegExp(r'\s+')).length} слов',
+              '${_plainText().trim().isEmpty ? 0 : _plainText().trim().split(RegExp(r'\s+')).length} слов',
               style: theme.textTheme.labelSmall?.copyWith(
                 color: ink.withValues(alpha: 0.55),
                 fontWeight: FontWeight.w700,
@@ -787,10 +1017,20 @@ class _ColorDots extends StatelessWidget {
         builder: (context, setState) => AlertDialog(
           title: const Text('Цвет заметки'),
           content: SizedBox(
-            width: 320,
-            child: KiwiColorPicker(
-              selected: chosen,
-              onSelected: (c) => setState(() => chosen = c),
+            width: 340,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  KiwiColorPicker(
+                    selected: chosen,
+                    onSelected: (c) => setState(() => chosen = c),
+                  ),
+                  const SizedBox(height: 16),
+                  KiwiColorMeaningField(color: chosen, compact: true),
+                ],
+              ),
             ),
           ),
           actions: [

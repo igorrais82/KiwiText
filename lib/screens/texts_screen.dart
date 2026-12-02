@@ -137,18 +137,10 @@ class _TextsScreenState extends State<TextsScreen> {
                 tooltip: 'Виджет',
                 onPressed: () => showWidgetEditor(context, WidgetKind.texts),
               ),
-              FilledButton.icon(
+              KiwiAddButton(
                 onPressed: () => _create(context, desktop),
-                icon: const Icon(Icons.add_rounded, size: 20),
-                label: desktop || (!tokens.minimal && !narrow)
-                    ? const Text('Новый текст')
-                    : const SizedBox.shrink(),
-                style: FilledButton.styleFrom(
-                  minimumSize: Size(tokens.minimal ? 46 : 0, 46),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: tokens.minimal || narrow ? 0 : 20,
-                  ),
-                ),
+                label: 'Новый текст',
+                showLabel: desktop || (!tokens.minimal && !narrow),
               ),
               KiwiIconButton(
                 icon: Icon(

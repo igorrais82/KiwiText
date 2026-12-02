@@ -4,7 +4,6 @@ import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/kiwi_theme.dart';
 import '../widgets/common.dart';
-import '../widgets/kiwi_logo.dart';
 import '../widgets/note_card.dart';
 import 'note_editor.dart';
 import 'widget_editor.dart';
@@ -66,6 +65,26 @@ class _NotesScreenState extends State<NotesScreen> {
       title: data.title,
       color: data.color,
       fontId: data.fontId,
+      kind: data.kind,
+    );
+    if (desktop) {
+      setState(() {
+        _selectedId = note.id;
+        _trash = false;
+        _closed = false;
+      });
+    } else {
+      await openNoteEditor(context, note);
+    }
+  }
+
+  Future<void> _createAudio(BuildContext context, bool desktop) async {
+    final app = AppScope.of(context);
+    final note = app.createNote(
+      title: '',
+      color: kNoteColors[app.notes.length % kNoteColors.length],
+      fontId: app.settings.defaultNoteFont,
+      kind: NoteKind.audio,
     );
     if (desktop) {
       setState(() {
@@ -134,18 +153,15 @@ class _NotesScreenState extends State<NotesScreen> {
                 tooltip: 'Виджет',
                 onPressed: () => showWidgetEditor(context, WidgetKind.notes),
               ),
-              FilledButton.icon(
+              KiwiIconButton(
+                icon: const Icon(Icons.mic_none_rounded, size: 20),
+                tooltip: 'Аудиозаметка',
+                onPressed: () => _createAudio(context, desktop),
+              ),
+              KiwiAddButton(
                 onPressed: () => _create(context, desktop),
-                icon: const Icon(Icons.add_rounded, size: 20),
-                label: desktop || (!tokens.minimal && !narrow)
-                    ? const Text('Новая')
-                    : const SizedBox.shrink(),
-                style: FilledButton.styleFrom(
-                  minimumSize: Size(tokens.minimal ? 46 : 0, 46),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: tokens.minimal || narrow ? 0 : 18,
-                  ),
-                ),
+                label: 'Новая',
+                showLabel: desktop || (!tokens.minimal && !narrow),
               ),
               KiwiIconButton(
                 icon: Icon(
@@ -162,16 +178,6 @@ class _NotesScreenState extends State<NotesScreen> {
               ),
             ],
           ),
-          if (!tokens.minimal)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: _StatsStrip(
-                notes: app.notes.length,
-                texts: app.texts.length,
-                reminders: app.upcomingReminders.length,
-                compact: narrow,
-              ),
-            ),
           Padding(
             padding: const EdgeInsets.only(bottom: 14),
             child: Row(
@@ -365,164 +371,12 @@ class _NotesScreenState extends State<NotesScreen> {
   }
 }
 
-class _StatsStrip extends StatelessWidget {
-  const _StatsStrip({
-    required this.notes,
-    required this.texts,
-    required this.reminders,
-    required this.compact,
-  });
-
-  final int notes;
-  final int texts;
-  final int reminders;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    final p = KiwiPalette.of(app.settings);
-    final tokens = UiTokens(app.settings.style, p);
-    return Container(
-      padding: EdgeInsets.fromLTRB(18, 14, 16, 14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: tokens.glass
-              ? [
-                  Colors.white.withValues(alpha: p.dark ? 0.10 : 0.58),
-                  Colors.white.withValues(alpha: p.dark ? 0.035 : 0.30),
-                ]
-              : [p.surfaceAlt.withValues(alpha: 0.92), p.surface],
-        ),
-        borderRadius: BorderRadius.circular(tokens.radius + 4),
-        border: Border.all(
-          color: tokens.glass
-              ? Colors.white.withValues(alpha: p.dark ? 0.20 : 0.85)
-              : p.outline.withValues(alpha: 0.85),
-        ),
-        boxShadow: tokens.showShadows
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: p.dark ? 0.30 : 0.06),
-                  blurRadius: tokens.glass ? 26 : 20,
-                  offset: Offset(0, tokens.glass ? 12 : 7),
-                ),
-              ]
-            : null,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _Stat(value: notes, label: 'заметки', color: p.accent),
-          ),
-          _StatDivider(color: p.outline),
-          Expanded(
-            child: _Stat(
-              value: texts,
-              label: 'тексты',
-              color: const Color(0xFFB7D97A),
-            ),
-          ),
-          _StatDivider(color: p.outline),
-          Expanded(
-            child: _Stat(
-              value: reminders,
-              label: 'напоминания',
-              color: p.muted,
-            ),
-          ),
-          if (!compact) ...[
-            const SizedBox(width: 10),
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: p.accent,
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: tokens.showShadows
-                    ? [
-                        BoxShadow(
-                          color: p.accent.withValues(alpha: 0.35),
-                          blurRadius: 14,
-                          offset: const Offset(0, 5),
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Center(
-                child: KiwiTabBirdIcon(size: 25, color: p.onAccent),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label, required this.color});
-
-  final int value;
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final p = KiwiPalette.of(AppScope.of(context).settings);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '$value',
-          style: theme.textTheme.headlineMedium?.copyWith(
-            color: color,
-            fontSize: 24,
-            fontWeight: FontWeight.w900,
-            height: 1,
-          ),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          label.toUpperCase(),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: p.muted,
-            fontSize: 8.5,
-            letterSpacing: 1.1,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _StatDivider extends StatelessWidget {
-  const _StatDivider({required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 1,
-      height: 34,
-      margin: const EdgeInsets.symmetric(horizontal: 12),
-      color: color.withValues(alpha: 0.7),
-    );
-  }
-}
-
 class _NewNoteData {
-  const _NewNoteData(this.title, this.color, this.fontId);
+  const _NewNoteData(this.title, this.color, this.fontId, this.kind);
   final String title;
   final int color;
   final String fontId;
+  final NoteKind kind;
 }
 
 class _NewNoteDialog extends StatefulWidget {
@@ -539,6 +393,7 @@ class _NewNoteDialogState extends State<_NewNoteDialog> {
   late final TextEditingController _title = TextEditingController();
   late int _color = kNoteColors[widget.index % kNoteColors.length];
   late String _font = widget.defaultFont;
+  NoteKind _kind = NoteKind.text;
 
   @override
   void dispose() {
@@ -559,13 +414,34 @@ class _NewNoteDialogState extends State<_NewNoteDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final kind in NoteKind.values)
+                    ChoiceChip(
+                      selected: _kind == kind,
+                      onSelected: (_) => setState(() => _kind = kind),
+                      avatar: Icon(
+                        kind == NoteKind.audio
+                            ? Icons.mic_none_rounded
+                            : Icons.notes_rounded,
+                        size: 17,
+                      ),
+                      label: Text(kind.label),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
               TextField(
                 controller: _title,
                 autofocus: true,
                 textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  hintText: 'Название (можно позже)',
-                  prefixIcon: Icon(Icons.edit_outlined, size: 19),
+                decoration: InputDecoration(
+                  hintText: _kind == NoteKind.audio
+                      ? 'Название аудиозаметки (можно позже)'
+                      : 'Название (можно позже)',
+                  prefixIcon: const Icon(Icons.edit_outlined, size: 19),
                 ),
                 onSubmitted: (_) => _submit(),
               ),
@@ -576,27 +452,33 @@ class _NewNoteDialogState extends State<_NewNoteDialog> {
                 selected: _color,
                 onSelected: (c) => setState(() => _color = c),
               ),
-              const SizedBox(height: 18),
-              Text('Шрифт заметки', style: theme.textTheme.labelMedium),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final f in NoteFont.all)
-                    ChoiceChip(
-                      selected: _font == f.id,
-                      onSelected: (_) => setState(() => _font = f.id),
-                      label: Text(
-                        f.label,
-                        style: TextStyle(fontFamily: f.family),
+              const SizedBox(height: 12),
+              KiwiColorMeaningField(color: _color, compact: true),
+              if (_kind == NoteKind.text) ...[
+                const SizedBox(height: 18),
+                Text('Шрифт заметки', style: theme.textTheme.labelMedium),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final f in NoteFont.all)
+                      ChoiceChip(
+                        selected: _font == f.id,
+                        onSelected: (_) => setState(() => _font = f.id),
+                        label: Text(
+                          f.label,
+                          style: TextStyle(fontFamily: f.family),
+                        ),
                       ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 8),
               Text(
-                'Цвет и шрифт можно поменять в любой момент.',
+                _kind == NoteKind.audio
+                    ? 'После создания откроется запись голоса. Цвет и название можно поменять в любой момент.'
+                    : 'Цвет и шрифт можно поменять в любой момент.',
                 style: theme.textTheme.bodySmall?.copyWith(color: p.muted),
               ),
             ],
@@ -619,6 +501,9 @@ class _NewNoteDialogState extends State<_NewNoteDialog> {
   }
 
   void _submit() {
-    Navigator.pop(context, _NewNoteData(_title.text.trim(), _color, _font));
+    Navigator.pop(
+      context,
+      _NewNoteData(_title.text.trim(), _color, _font, _kind),
+    );
   }
 }

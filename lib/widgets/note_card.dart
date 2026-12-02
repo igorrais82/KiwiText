@@ -75,8 +75,10 @@ class _NoteCardState extends State<NoteCard>
   Widget build(BuildContext context) {
     final note = widget.note;
     final tokens = widget.tokens;
-    final p = KiwiPalette.of(AppScope.of(context).settings);
+    final app = AppScope.of(context);
+    final p = KiwiPalette.of(app.settings);
     final theme = Theme.of(context);
+    final meaning = app.colorMeaning(note.color);
     final noteColor = Color(note.color);
     final base = tokens.glass
         ? Color.lerp(
@@ -247,36 +249,51 @@ class _NoteCardState extends State<NoteCard>
                                 ],
                               ],
                             ),
+                            if (meaning.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              _MeaningTag(
+                                label: meaning,
+                                ink: ink,
+                                compact: widget.compact,
+                              ),
+                            ],
                             if (tokens.showPreview) ...[
                               const SizedBox(height: 8),
-                              Text(
-                                note.preview,
-                                maxLines: widget.compact
-                                    ? 3
-                                    : (tokens.minimal
-                                          ? 2
-                                          : (tokens.detailed ? 7 : 4)),
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontFamily: note.font.family,
-                                  fontSize: widget.compact
-                                      ? (note.fontSize * 0.82).clamp(10.5, 13)
-                                      : (note.fontSize * 0.92).clamp(
-                                          12,
-                                          tokens.detailed ? 22 : 18,
-                                        ),
-                                  height: 1.42,
-                                  fontWeight: note.bold
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  fontStyle: note.italic
-                                      ? FontStyle.italic
-                                      : FontStyle.normal,
-                                  color: ink.withValues(
-                                    alpha: tokens.realistic ? 0.88 : 0.78,
+                              if (note.isAudio)
+                                _AudioPreview(
+                                  note: note,
+                                  ink: ink,
+                                  compact: widget.compact,
+                                )
+                              else
+                                Text(
+                                  note.preview,
+                                  maxLines: widget.compact
+                                      ? 3
+                                      : (tokens.minimal
+                                            ? 2
+                                            : (tokens.detailed ? 7 : 4)),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: note.font.family,
+                                    fontSize: widget.compact
+                                        ? (note.fontSize * 0.82).clamp(10.5, 13)
+                                        : (note.fontSize * 0.92).clamp(
+                                            12,
+                                            tokens.detailed ? 22 : 18,
+                                          ),
+                                    height: 1.42,
+                                    fontWeight: note.bold
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    fontStyle: note.italic
+                                        ? FontStyle.italic
+                                        : FontStyle.normal,
+                                    color: ink.withValues(
+                                      alpha: tokens.realistic ? 0.88 : 0.78,
+                                    ),
                                   ),
                                 ),
-                              ),
                             ],
                             if (tokens.detailed) ...[
                               const SizedBox(height: 12),
@@ -394,6 +411,108 @@ class _NoteCardState extends State<NoteCard>
       return 'вчера';
     }
     return '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}';
+  }
+}
+
+class _MeaningTag extends StatelessWidget {
+  const _MeaningTag({
+    required this.label,
+    required this.ink,
+    required this.compact,
+  });
+
+  final String label;
+  final Color ink;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 7 : 8,
+        vertical: compact ? 2 : 3,
+      ),
+      decoration: BoxDecoration(
+        color: ink.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: ink.withValues(alpha: 0.10)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: ink.withValues(alpha: 0.55),
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: ink.withValues(alpha: 0.78),
+                fontSize: compact ? 9 : 9.8,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AudioPreview extends StatelessWidget {
+  const _AudioPreview({
+    required this.note,
+    required this.ink,
+    required this.compact,
+  });
+
+  final Note note;
+  final Color ink;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Container(
+          width: compact ? 28 : 34,
+          height: compact ? 28 : 34,
+          decoration: BoxDecoration(
+            color: ink.withValues(alpha: 0.12),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            note.hasAudio ? Icons.graphic_eq_rounded : Icons.mic_none_rounded,
+            size: compact ? 16 : 19,
+            color: ink.withValues(alpha: 0.75),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            note.hasAudio
+                ? 'Голосовая заметка · ${note.durationLabel}'
+                : 'Нажми, чтобы записать голос',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: ink.withValues(alpha: 0.72),
+              fontSize: compact ? 10 : 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 

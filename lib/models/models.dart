@@ -70,8 +70,8 @@ enum ReminderMode {
   };
 
   String get hint => switch (this) {
-    ReminderMode.notification => 'Мягко напомнит, когда приложение открыто',
-    ReminderMode.alarm => 'Звучит и повторяется, пока не остановишь',
+    ReminderMode.notification => 'Системное уведомление со звуком телефона',
+    ReminderMode.alarm => 'Громкий будильник: включает экран и звук',
   };
 }
 
@@ -95,6 +95,21 @@ class ReminderSound {
     }
     return null;
   }
+}
+
+enum NoteKind {
+  text,
+  audio;
+
+  String get label => switch (this) {
+    NoteKind.text => 'Текстовая',
+    NoteKind.audio => 'Аудио',
+  };
+
+  static NoteKind fromName(String? name) => NoteKind.values.firstWhere(
+    (k) => k.name == name,
+    orElse: () => NoteKind.text,
+  );
 }
 
 class NoteFont {
@@ -128,6 +143,10 @@ class Note {
     this.bold = false,
     this.italic = false,
     this.pinned = false,
+    this.kind = NoteKind.text,
+    this.deltaJson,
+    this.audioData,
+    this.audioDurationMs = 0,
   });
 
   String id;
@@ -139,24 +158,45 @@ class Note {
   bool bold;
   bool italic;
   bool pinned;
+  NoteKind kind;
+  String? deltaJson;
+  String? audioData;
+  int audioDurationMs;
   DateTime createdAt;
   DateTime updatedAt;
 
   NoteFont get font => NoteFont.byId(fontId);
 
+  bool get isAudio => kind == NoteKind.audio;
+  bool get hasAudio => isAudio && (audioData?.isNotEmpty ?? false);
+
+  String get durationLabel {
+    final total = (audioDurationMs / 1000).round();
+    final m = total ~/ 60;
+    final s = total % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
   String get preview {
+    if (isAudio) {
+      return hasAudio
+          ? 'Аудиозаметка · $durationLabel'
+          : 'Аудиозаметка без записи';
+    }
     final text = content.replaceAll(RegExp(r'\s+'), ' ').trim();
     return text.isEmpty ? 'Пустая заметка' : text;
   }
 
   int get wordCount {
+    if (isAudio) return 0;
     final t = content.trim();
     if (t.isEmpty) return 0;
     return t.split(RegExp(r'\s+')).length;
   }
 
   /// Высота «панельки» зависит от объёма текста.
-  double get baseHeight => 116 + math.min(150, preview.length * 0.38);
+  double get baseHeight =>
+      isAudio ? 150 : 116 + math.min(150, preview.length * 0.38);
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -168,6 +208,10 @@ class Note {
     'bold': bold,
     'italic': italic,
     'pinned': pinned,
+    'kind': kind.name,
+    'deltaJson': deltaJson,
+    'audioData': audioData,
+    'audioDurationMs': audioDurationMs,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -182,6 +226,10 @@ class Note {
     bold: json['bold'] as bool? ?? false,
     italic: json['italic'] as bool? ?? false,
     pinned: json['pinned'] as bool? ?? false,
+    kind: NoteKind.fromName(json['kind'] as String?),
+    deltaJson: json['deltaJson'] as String?,
+    audioData: json['audioData'] as String?,
+    audioDurationMs: (json['audioDurationMs'] as num?)?.toInt() ?? 0,
     createdAt:
         DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
     updatedAt:
@@ -197,6 +245,11 @@ class Note {
     bool? bold,
     bool? italic,
     bool? pinned,
+    NoteKind? kind,
+    String? deltaJson,
+    String? audioData,
+    int? audioDurationMs,
+    bool clearAudio = false,
     DateTime? updatedAt,
   }) => Note(
     id: id,
@@ -208,6 +261,10 @@ class Note {
     bold: bold ?? this.bold,
     italic: italic ?? this.italic,
     pinned: pinned ?? this.pinned,
+    kind: kind ?? this.kind,
+    deltaJson: deltaJson ?? this.deltaJson,
+    audioData: clearAudio ? null : (audioData ?? this.audioData),
+    audioDurationMs: clearAudio ? 0 : (audioDurationMs ?? this.audioDurationMs),
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -442,8 +499,9 @@ enum WidgetStyle {
 }
 
 class WidgetLine {
-  const WidgetLine(this.title, this.subtitle, this.color);
+  const WidgetLine(this.title, this.subtitle, this.color, {this.id = ''});
 
+  final String id;
   final String title;
   final String subtitle;
   final int color;
@@ -460,6 +518,7 @@ class WidgetConfig {
     this.imageId = 'kiwi',
     this.imageData,
     this.showCount = true,
+    this.itemId,
   });
 
   String id;
@@ -470,6 +529,9 @@ class WidgetConfig {
   String imageId;
   String? imageData;
   bool showCount;
+
+  /// Какой именно текст, заметка или напоминание показываются в виджете.
+  String? itemId;
   DateTime createdAt;
 
   bool get isCustomImage => imageId == 'custom' && imageData != null;
@@ -483,6 +545,7 @@ class WidgetConfig {
     'imageId': imageId,
     'imageData': imageData,
     'showCount': showCount,
+    'itemId': itemId,
     'createdAt': createdAt.toIso8601String(),
   };
 
@@ -495,6 +558,7 @@ class WidgetConfig {
     imageId: json['imageId'] as String? ?? 'kiwi',
     imageData: json['imageData'] as String?,
     showCount: json['showCount'] as bool? ?? true,
+    itemId: json['itemId'] as String?,
     createdAt:
         DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
   );
@@ -509,7 +573,8 @@ class AppSettings {
     this.animations = true,
     this.defaultNoteFont = 'nunito',
     this.compactNav = false,
-  });
+    Map<int, String>? colorMeanings,
+  }) : colorMeanings = colorMeanings ?? {};
 
   UiStyle style;
   bool dark;
@@ -519,6 +584,11 @@ class AppSettings {
   String defaultNoteFont;
   bool compactNav;
 
+  /// Значения цветов: «красный → работа», «синий → дом» и т. д.
+  final Map<int, String> colorMeanings;
+
+  String meaningFor(int color) => colorMeanings[color]?.trim() ?? '';
+
   Map<String, dynamic> toJson() => {
     'style': style.name,
     'dark': dark,
@@ -527,37 +597,115 @@ class AppSettings {
     'animations': animations,
     'defaultNoteFont': defaultNoteFont,
     'compactNav': compactNav,
+    'colorMeanings': {
+      for (final e in colorMeanings.entries) e.key.toString(): e.value,
+    },
   };
 
-  factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-    style: UiStyle.fromId(json['style'] as String?),
-    dark: json['dark'] as bool? ?? true,
-    textScale: (json['textScale'] as num?)?.toDouble() ?? 1.0,
-    accentIndex: (json['accentIndex'] as int?) ?? 0,
-    animations: json['animations'] as bool? ?? true,
-    defaultNoteFont: json['defaultNoteFont'] as String? ?? 'nunito',
-    compactNav: json['compactNav'] as bool? ?? false,
-  );
+  factory AppSettings.fromJson(Map<String, dynamic> json) {
+    final meanings = <int, String>{};
+    final raw = json['colorMeanings'];
+    if (raw is Map) {
+      raw.forEach((key, value) {
+        final color = int.tryParse(key.toString());
+        final text = value?.toString().trim() ?? '';
+        if (color != null && text.isNotEmpty) meanings[color] = text;
+      });
+    }
+    return AppSettings(
+      style: UiStyle.fromId(json['style'] as String?),
+      dark: json['dark'] as bool? ?? true,
+      textScale: (json['textScale'] as num?)?.toDouble() ?? 1.0,
+      accentIndex: (json['accentIndex'] as int?) ?? 0,
+      animations: json['animations'] as bool? ?? true,
+      defaultNoteFont: json['defaultNoteFont'] as String? ?? 'nunito',
+      compactNav: json['compactNav'] as bool? ?? false,
+      colorMeanings: meanings,
+    );
+  }
 }
 
-/// Палитра в цветах плода киви: мякоть, кремовая сердцевина, кожура и семечки.
+/// Палитра заметок: несколько оттенков киви плюс тёплые и холодные цвета.
 const List<int> kNoteColors = [
-  0xFFD7E8A8, // светлая мякоть
-  0xFFBFDD7B, // зелёная мякоть
-  0xFFF0E2B6, // золотой киви
+  0xFFF6F2DA, // кремовый
+  0xFFF2D9A6, // песочный
+  0xFFFFE59E, // масло
+  0xFFFFC9A8, // персик
+  0xFFF7B7A3, // коралл
+  0xFFF3BFD2, // роза
+  0xFFDCCDF2, // лаванда
+  0xFFC6D8F5, // василёк
+  0xFFB9E1EF, // небо
+  0xFFC6E8D5, // мята
+  0xFFD7E8A8, // киви
+  0xFFBFDD7B, // мякоть
+  0xFFD6D2A0, // олива
   0xFFC9B08C, // кожура
-  0xFFEAF2CD, // кремовый
-  0xFFA9CE63, // яркая мякоть
-  0xFFF6F2DA, // сердцевина
-  0xFF9FC26A, // тёмная мякоть
+  0xFFD8D3CA, // камень
+  0xFFE6C9B8, // глина
 ];
 
-/// Акценты интерфейса: свежая киви-зелень и оттенки кожуры.
+/// Подписи к палитре — для подсказок и значений цветов.
+const List<String> kNoteColorNames = [
+  'Кремовый',
+  'Песочный',
+  'Масло',
+  'Персик',
+  'Коралл',
+  'Роза',
+  'Лаванда',
+  'Василёк',
+  'Небо',
+  'Мята',
+  'Киви',
+  'Мякоть',
+  'Олива',
+  'Кожура',
+  'Камень',
+  'Глина',
+];
+
+String noteColorName(int value) {
+  final index = kNoteColors.indexOf(value);
+  return index == -1 ? 'Свой цвет' : kNoteColorNames[index];
+}
+
+/// Акценты интерфейса: несколько оттенков киви и цвета на любой вкус.
 const List<int> kAccentColors = [
   0xFF7FB03E, // киви
   0xFF9BC64A, // лайм
   0xFF5D8E35, // лист
-  0xFFA9CE63, // мякоть
   0xFF6F8F3E, // олива
-  0xFFB08A5C, // кожура
+  0xFF3F8F7A, // мята
+  0xFF3E8FA8, // лагуна
+  0xFF4A79B0, // небо
+  0xFF5D62B0, // индиго
+  0xFF8A5FB0, // фиалка
+  0xFFB05F86, // роза
+  0xFFB86A4A, // коралл
+  0xFFB08A3E, // янтарь
+  0xFF8A6A4A, // какао
+  0xFF767D70, // камень
 ];
+
+const List<String> kAccentNames = [
+  'Киви',
+  'Лайм',
+  'Лист',
+  'Олива',
+  'Мята',
+  'Лагуна',
+  'Небо',
+  'Индиго',
+  'Фиалка',
+  'Роза',
+  'Коралл',
+  'Янтарь',
+  'Какао',
+  'Камень',
+];
+
+String accentColorName(int value) {
+  final index = kAccentColors.indexOf(value);
+  return index == -1 ? 'Свой акцент' : kAccentNames[index];
+}

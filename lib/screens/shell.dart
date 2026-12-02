@@ -265,7 +265,7 @@ class _DesktopSidebar extends StatelessWidget {
                 const SizedBox(height: 12),
                 Center(
                   child: Text(
-                    'KiwiText · прототип 1.0',
+                    'KiwiText · прототип 1.1',
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: p.muted.withValues(alpha: 0.8),
                     ),
